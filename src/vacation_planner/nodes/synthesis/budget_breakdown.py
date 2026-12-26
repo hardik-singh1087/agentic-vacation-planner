@@ -18,12 +18,13 @@ def budget_node(state: TripState) -> dict:
     selected_hotel = min(hotels, key=lambda h: h.price_per_night) if hotels else None
 
     breakdown = calculate_budget(
-        transport=selected_transport,
-        hotel=selected_hotel,
+        selected_transport=state.get("selected_transport"),
+        selected_hotel=state.get("selected_hotel"),
         day_stops=state.get("day_stops", []),
         num_days=state["num_days"],
         user_budget=state["user_budget"],
     )
+
 
     return {
         "selected_transport": selected_transport,

@@ -1,12 +1,58 @@
-from langgraph.types import interrupt
+from typing import Literal
 
+from langgraph.types import interrupt
+from pydantic import BaseModel, Field
+
+from vacation_planner.llm import get_llm
 from vacation_planner.schemas import TrainPreferences
 from vacation_planner.state import TripState
 
 
+class EntryPreferences(BaseModel):
+    """Normalized preferences parsed from free-text user input."""
+
+    planning_order: Literal["transport_first", "places_first"] = Field(
+        default="transport_first",
+        description="Whether to plan transport first or places/events first",
+    )
+    train_priority: Literal["fastest", "cheapest", "balanced"] = Field(
+        default="balanced",
+        description="Train optimization goal; fix typos like 'fasted' -> 'fastest'",
+    )
+    train_tier: Literal["2S", "SL", "3E", "3A", "2A", "1A", "CC", "EC", "any"] = Field(
+        default="3A",
+        description="Indian Railways class code (e.g., 3E, 3A, SL, 2A, 1A, CC, EC, 2S, or any)",
+    )
+
+
+class TransportReviewSelection(BaseModel):
+    """Normalized user selection for transport_first Stage 1 review."""
+
+    selected_mode: Literal["flight", "train", "bus"] | None = Field(
+        default=None,
+        description=(
+            "The transport mode the user wants to lock in. "
+            "Fix typos/phrases (e.g., 'trane' -> 'train', 'cheapest' -> pick the lowest-fare mode from options). "
+            "Leave null if the user didn't pick one."
+        ),
+    )
+
+
+class PlacesReviewSelection(BaseModel):
+    """Normalized event timing/area constraints for places_first Stage 1 review."""
+
+    locked_event_time: str | None = Field(
+        default=None,
+        description="Arrival deadline or event start time normalized to 24h HH:MM if mentioned, else null",
+    )
+    locked_event_area: str | None = Field(
+        default=None,
+        description="Venue, landmark, or neighbourhood name for finding nearby hotels, else null",
+    )
+
+
 def entry_gate_node(state: TripState) -> dict:
-    """Pause #1: Ask planning order and upfront preferences before any API calls."""
-    # If already provided (e.g., via UI form or resumed state), skip interrupting
+    """Pause #1: Ask planning order and preferences, then parse with an LLM."""
     if state.get("planning_order") and state.get("train_preferences") is not None:
         return {}
 
@@ -22,24 +68,28 @@ def entry_gate_node(state: TripState) -> dict:
         }
     )
 
-    planning_order = user_reply.get("planning_order", "transport_first")
-    if planning_order not in ("transport_first", "places_first"):
-        planning_order = "transport_first"
+    llm = get_llm().with_structured_output(EntryPreferences)
+    parsed = llm.invoke(
+        "Normalize the user's trip planning preferences into the exact schema fields. "
+        "Fix typos, casing, and natural language phrasing (e.g., 'fasted' -> 'fastest', '3e' -> '3E'). "
+        "If a field is missing or unclear, use the schema default.\n\n"
+        f"User input: {user_reply}"
+    )
 
     prefs = TrainPreferences(
-        priority=user_reply.get("train_priority", "balanced"),
-        tier=user_reply.get("train_tier", "3A"),
+        priority=parsed.train_priority,
+        tier=parsed.train_tier,
     )
 
     return {
-        "planning_order": planning_order,
+        "planning_order": parsed.planning_order,
         "train_preferences": prefs,
         "stage1_done": False,
     }
 
 
 def stage1_review_node(state: TripState) -> dict:
-    """Pause #2: Show Stage 1 results + live budget and let the user lock their choice."""
+    """Pause #2: Show Stage 1 results + live budget and parse the user's choice with an LLM."""
     order = state.get("planning_order", "transport_first")
     breakdown = state.get("budget_breakdown")
 
@@ -62,12 +112,19 @@ def stage1_review_node(state: TripState) -> dict:
         }
         user_reply = interrupt(payload)
 
-        chosen_mode = user_reply.get("selected_mode")
-        updates: dict = {"stage1_done": True}
+        llm = get_llm().with_structured_output(TransportReviewSelection)
+        parsed = llm.invoke(
+            "Determine which transport mode the user wants to lock in from the available options.\n"
+            "Fix typos (e.g., 'trane' -> 'train', 'flicht' -> 'flight') and interpret natural language "
+            "(e.g., 'cheapest', 'fastest', 'option 2', or a provider name).\n"
+            f"Available options: {options}\n"
+            f"User input: {user_reply}"
+        )
 
-        if chosen_mode:
+        updates: dict = {"stage1_done": True}
+        if parsed.selected_mode:
             match = next(
-                (t for t in state.get("transport_options", []) if t.mode == chosen_mode),
+                (t for t in state.get("transport_options", []) if t.mode == parsed.selected_mode),
                 None,
             )
             if match:
@@ -93,8 +150,16 @@ def stage1_review_node(state: TripState) -> dict:
     }
     user_reply = interrupt(payload)
 
+    llm = get_llm().with_structured_output(PlacesReviewSelection)
+    parsed = llm.invoke(
+        "Extract any arrival deadline / event timing (normalize to 24h HH:MM) and any "
+        "venue area or landmark mentioned by the user. Leave fields null if skipped or not mentioned.\n"
+        f"Places/events found: {stops}\n"
+        f"User input: {user_reply}"
+    )
+
     return {
         "stage1_done": True,
-        "locked_event_time": user_reply.get("locked_event_time") or None,
-        "locked_event_area": user_reply.get("locked_event_area") or None,
+        "locked_event_time": parsed.locked_event_time,
+        "locked_event_area": parsed.locked_event_area,
     }

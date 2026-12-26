@@ -7,5 +7,5 @@ load_dotenv()
 
 def get_llm() -> ChatGoogleGenerativeAI:
     """Return a configured Gemini chat model using GOOGLE_API_KEY from .env."""
-    model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-    return ChatGoogleGenerativeAI(model=model_name, temperature=0)
+    model_name = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    return ChatGoogleGenerativeAI(model=model_name)

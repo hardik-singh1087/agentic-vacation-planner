@@ -12,3 +12,15 @@ class TransportOption(BaseModel):
     booking_site: Optional[str] = Field(default=None, description="Platform name for booking")
     booking_url: Optional[str] = Field(default=None, description="Pre-filled deep link or search URL")
     notes: Optional[str] = Field(default=None, description="Class, bus type, or station details")
+
+class TrainPreferences(BaseModel):
+    """User preferences specifically for train search."""
+
+    priority: Literal["fastest", "cheapest", "balanced"] = Field(
+        default="balanced",
+        description="Whether to optimize for shortest duration, lowest fare, or a balance",
+    )
+    tier: Literal["2S", "SL", "3E", "3A", "2A", "1A", "CC", "EC", "any"] = Field(
+        default="3A",
+        description="Preferred Indian Railways travel class",
+    )

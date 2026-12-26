@@ -2,6 +2,7 @@ import operator
 from typing import Annotated, Literal, Optional, TypedDict
 
 from vacation_planner.schemas import BudgetBreakdown, DayStop, HotelOption, TransportOption
+from vacation_planner.schemas.transport import TrainPreferences
 
 
 class TripState(TypedDict):
@@ -28,3 +29,10 @@ class TripState(TypedDict):
     # Final Output & Diagnostics
     final_summary: str
     errors: Annotated[list[str], operator.add]
+
+    # "memory" that powers the dynamic two-stage router
+    planning_order: Literal["transport_first", "places_first"]
+    train_preferences: Optional[TrainPreferences]
+    locked_event_time: Optional[str]
+    locked_event_area: Optional[str]
+    stage1_done: bool

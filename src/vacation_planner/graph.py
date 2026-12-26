@@ -3,7 +3,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 
-from src.nodes import (
+from vacation_planner.nodes import (
     budget_node,
     bus_node,
     flight_node,
@@ -12,7 +12,7 @@ from src.nodes import (
     summary_node,
     train_node,
 )
-from src.state import TripState
+from vacation_planner.state import TripState
 
 
 def fanout_research(state: TripState) -> list[Send]:

@@ -1,7 +1,7 @@
 import operator
 from typing import Annotated, Literal, Optional, TypedDict
 
-from src.schemas import BudgetBreakdown, DayStop, HotelOption, TransportOption
+from vacation_planner.schemas import BudgetBreakdown, DayStop, HotelOption, TransportOption
 
 
 class TripState(TypedDict):

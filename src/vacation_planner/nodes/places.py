@@ -1,10 +1,10 @@
 from typing import List
 from pydantic import BaseModel, Field
 
-from src.llm import get_llm
-from src.schemas import DayStop
-from src.state import TripState
-from src.tools import search_web
+from vacation_planner.llm import get_llm
+from vacation_planner.schemas import DayStop
+from vacation_planner.state import TripState
+from vacation_planner.tools import search_web
 
 
 class DayStopListOutput(BaseModel):

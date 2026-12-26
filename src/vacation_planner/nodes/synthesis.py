@@ -1,5 +1,5 @@
-from src.budget import calculate_budget
-from src.state import TripState
+from vacation_planner.budget import calculate_budget
+from vacation_planner.state import TripState
 
 
 def budget_node(state: TripState) -> dict:

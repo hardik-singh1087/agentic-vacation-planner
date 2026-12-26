@@ -1,6 +1,6 @@
 from typing import Optional
 
-from src.schemas import BudgetBreakdown, DayStop, HotelOption, TransportOption
+from vacation_planner.schemas import BudgetBreakdown, DayStop, HotelOption, TransportOption
 
 # Default daily allowances in INR
 DEFAULT_DAILY_LOCAL_TRANSIT = 400.0

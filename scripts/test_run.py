@@ -1,4 +1,4 @@
-from src.graph import build_graph
+from vacation_planner.graph import build_graph
 
 
 def main():

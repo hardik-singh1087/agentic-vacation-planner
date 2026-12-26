@@ -1,7 +1,7 @@
-from src.llm import get_llm
-from src.schemas import TransportOption
-from src.state import TripState
-from src.tools import build_bus_search_links, search_web
+from vacation_planner.llm import get_llm
+from vacation_planner.schemas import TransportOption
+from vacation_planner.state import TripState
+from vacation_planner.tools import build_bus_search_links, search_web
 
 
 def bus_node(state: TripState) -> dict:

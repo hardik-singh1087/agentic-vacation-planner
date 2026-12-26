@@ -5,32 +5,32 @@ from vacation_planner.graph import build_graph
 
 
 def prompt_entry_gate(payload: dict) -> dict:
-    """Collect planning order and upfront train preferences."""
+    """Ask planning order first; ask transport prefs immediately only for transport_first."""
     print("\n" + payload["question"])
     order = (
         input("Planning order (transport_first / places_first) [transport_first]: ")
         .strip()
         or "transport_first"
     )
-    priority = (
-        input("Train priority (fastest / cheapest / balanced) [balanced]: ")
-        .strip()
-        or "balanced"
-    )
-    tier = (
-        input("Train tier (2S / SL / 3E / 3A / 2A / 1A / CC / EC / any) [3A]: ")
-        .strip()
-        or "3A"
-    )
-    return {
-        "planning_order": order,
-        "train_priority": priority,
-        "train_tier": tier,
-    }
+
+    reply = {"planning_order": order}
+
+    # Only prompt for transport preferences upfront if planning transport_first
+    if "place" not in order.lower():
+        reply["train_priority"] = (
+            input("Train priority (fastest / cheapest / balanced) [balanced]: ").strip()
+            or "balanced"
+        )
+        reply["train_tier"] = (
+            input("Train tier (2S / SL / 3E / 3A / 2A / 1A / CC / EC / any) [3A]: ").strip()
+            or "3A"
+        )
+
+    return reply
 
 
 def prompt_stage1_review(payload: dict) -> dict:
-    """Show Stage 1 options + live budget and let the user lock their choice."""
+    """Show Stage 1 options + live budget and collect Stage 2 inputs."""
     print("\n" + payload["question"])
 
     budget = payload.get("live_budget")
@@ -51,16 +51,27 @@ def prompt_stage1_review(payload: dict) -> dict:
         ).strip()
         return {"selected_mode": selected_mode or None}
 
-    # places_first review
+    # places_first review: lock optional timing/area, then ask transport prefs for Stage 2
     locked_time = input(
         "Optional: lock an arrival deadline / event time (e.g., 17:00) [skip]: "
     ).strip()
     locked_area = input(
         "Optional: lock a venue area for nearby hotels (e.g., JLN Marg) [skip]: "
     ).strip()
+    train_priority = (
+        input("Transport priority (fastest / cheapest / balanced) [balanced]: ").strip()
+        or "balanced"
+    )
+    train_tier = (
+        input("If taking a train, preferred tier (2S / SL / 3E / 3A / 2A / 1A / CC / EC / any) [3A]: ").strip()
+        or "3A"
+    )
+
     return {
         "locked_event_time": locked_time or None,
         "locked_event_area": locked_area or None,
+        "train_priority": train_priority,
+        "train_tier": train_tier,
     }
 
 
@@ -111,3 +122,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

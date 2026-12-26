@@ -8,16 +8,21 @@ from vacation_planner.schemas import TrainPreferences
 from vacation_planner.state import TripState
 
 
-class EntryPreferences(BaseModel):
-    """Normalized preferences parsed from free-text user input."""
+class PlanningOrderChoice(BaseModel):
+    """Normalized planning order from free-text user input."""
 
     planning_order: Literal["transport_first", "places_first"] = Field(
         default="transport_first",
-        description="Whether to plan transport first or places/events first",
+        description="Whether to plan transport first or places/events first; fix typos like 'plaaces first' -> 'places_first'",
     )
+
+
+class TransportPreferencesInput(BaseModel):
+    """Normalized transport preferences parsed from free-text user input."""
+
     train_priority: Literal["fastest", "cheapest", "balanced"] = Field(
         default="balanced",
-        description="Train optimization goal; fix typos like 'fasted' -> 'fastest'",
+        description="Optimization goal; fix typos like 'fasted' -> 'fastest'",
     )
     train_tier: Literal["2S", "SL", "3E", "3A", "2A", "1A", "CC", "EC", "any"] = Field(
         default="3A",
@@ -39,7 +44,7 @@ class TransportReviewSelection(BaseModel):
 
 
 class PlacesReviewSelection(BaseModel):
-    """Normalized event timing/area constraints for places_first Stage 1 review."""
+    """Normalized event timing/area + transport preferences for places_first Stage 1 review."""
 
     locked_event_time: str | None = Field(
         default=None,
@@ -49,11 +54,19 @@ class PlacesReviewSelection(BaseModel):
         default=None,
         description="Venue, landmark, or neighbourhood name for finding nearby hotels, else null",
     )
+    train_priority: Literal["fastest", "cheapest", "balanced"] = Field(
+        default="balanced",
+        description="Train optimization goal; fix typos like 'fasted' -> 'fastest'",
+    )
+    train_tier: Literal["2S", "SL", "3E", "3A", "2A", "1A", "CC", "EC", "any"] = Field(
+        default="3A",
+        description="Indian Railways class code (e.g., 3E, 3A, SL, 2A, 1A, CC, EC, 2S, or any)",
+    )
 
 
 def entry_gate_node(state: TripState) -> dict:
-    """Pause #1: Ask planning order and preferences, then parse with an LLM."""
-    if state.get("planning_order") and state.get("train_preferences") is not None:
+    """Pause #1: Ask planning order (and transport preferences only if transport_first)."""
+    if state.get("planning_order"):
         return {}
 
     user_reply = interrupt(
@@ -62,30 +75,36 @@ def entry_gate_node(state: TripState) -> dict:
             "question": "How would you like to plan this trip?",
             "fields": {
                 "planning_order": ["transport_first", "places_first"],
-                "train_priority": ["fastest", "cheapest", "balanced"],
-                "train_tier": ["2S", "SL", "3E", "3A", "2A", "1A", "CC", "EC", "any"],
             },
         }
     )
 
-    llm = get_llm().with_structured_output(EntryPreferences)
-    parsed = llm.invoke(
-        "Normalize the user's trip planning preferences into the exact schema fields. "
-        "Fix typos, casing, and natural language phrasing (e.g., 'fasted' -> 'fastest', '3e' -> '3E'). "
-        "If a field is missing or unclear, use the schema default.\n\n"
+    order_llm = get_llm().with_structured_output(PlanningOrderChoice)
+    parsed_order = order_llm.invoke(
+        "Determine whether the user wants to plan 'transport_first' or 'places_first'. "
+        "Fix typos like 'plaaces first' -> 'places_first'. Default to 'transport_first' if unclear.\n\n"
         f"User input: {user_reply}"
     )
 
-    prefs = TrainPreferences(
-        priority=parsed.train_priority,
-        tier=parsed.train_tier,
-    )
-
-    return {
-        "planning_order": parsed.planning_order,
-        "train_preferences": prefs,
+    updates: dict = {
+        "planning_order": parsed_order.planning_order,
         "stage1_done": False,
     }
+
+    if parsed_order.planning_order == "transport_first":
+        prefs_llm = get_llm().with_structured_output(TransportPreferencesInput)
+        parsed_prefs = prefs_llm.invoke(
+            "Normalize the user's transport preferences into the exact schema fields. "
+            "Fix typos and casing (e.g., 'fasted' -> 'fastest', '3e' -> '3E'). "
+            "If a field is missing or unclear, use the schema default.\n\n"
+            f"User input: {user_reply}"
+        )
+        updates["train_preferences"] = TrainPreferences(
+            priority=parsed_prefs.train_priority,
+            tier=parsed_prefs.train_tier,
+        )
+
+    return updates
 
 
 def stage1_review_node(state: TripState) -> dict:
@@ -132,7 +151,7 @@ def stage1_review_node(state: TripState) -> dict:
 
         return updates
 
-    # places_first flow
+    # places_first flow: now ask for event timing/area AND transport preferences for Stage 2
     stops = [
         {
             "place_name": s.place_name,
@@ -144,7 +163,7 @@ def stage1_review_node(state: TripState) -> dict:
     ]
     payload = {
         "step": "stage1_review",
-        "question": "Review places/events and optionally lock a timing or venue area for Stage 2.",
+        "question": "Review places/events, optionally lock timing/area, and share your transport preferences for Stage 2.",
         "options": stops,
         "live_budget": breakdown.model_dump() if breakdown else None,
     }
@@ -152,8 +171,11 @@ def stage1_review_node(state: TripState) -> dict:
 
     llm = get_llm().with_structured_output(PlacesReviewSelection)
     parsed = llm.invoke(
-        "Extract any arrival deadline / event timing (normalize to 24h HH:MM) and any "
-        "venue area or landmark mentioned by the user. Leave fields null if skipped or not mentioned.\n"
+        "Extract:\n"
+        "1. Any arrival deadline / event timing (normalize to 24h HH:MM, or null if skipped).\n"
+        "2. Any venue area or landmark mentioned (or null if skipped).\n"
+        "3. Train priority ('fastest', 'cheapest', 'balanced') and tier ('2S', 'SL', '3E', '3A', '2A', '1A', 'CC', 'EC', 'any'). "
+        "Fix typos like 'fasted' -> 'fastest' or '3e' -> '3E'. Use defaults if missing.\n\n"
         f"Places/events found: {stops}\n"
         f"User input: {user_reply}"
     )
@@ -162,4 +184,8 @@ def stage1_review_node(state: TripState) -> dict:
         "stage1_done": True,
         "locked_event_time": parsed.locked_event_time,
         "locked_event_area": parsed.locked_event_area,
+        "train_preferences": TrainPreferences(
+            priority=parsed.train_priority,
+            tier=parsed.train_tier,
+        ),
     }

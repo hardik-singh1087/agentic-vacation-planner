@@ -5,3 +5,4 @@ __pycache__/
 trips.db
 *.db-journal
 .vscode/
+*.egg-info/
